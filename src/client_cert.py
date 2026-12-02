@@ -24,7 +24,10 @@ def ensure(certfile: str, keyfile: str, name: str = "whizz-tts-edge") -> bool:
     if os.path.exists(certfile) and os.path.exists(keyfile):
         return False
     key = ec.generate_private_key(ec.SECP256R1())
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    ski = x509.SubjectKeyIdentifier.from_public_key(key.public_key())
+    # A name and key id of its own: the upstream looks a trusted certificate up
+    # by name, so of two edges named alike it would refuse one.
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"{name}-{ski.digest[:4].hex()}")])
     now = datetime.datetime.now(datetime.timezone.utc)
     cert = (x509.CertificateBuilder()
             .subject_name(subject).issuer_name(subject).public_key(key.public_key())
@@ -33,6 +36,9 @@ def ensure(certfile: str, keyfile: str, name: str = "whizz-tts-edge") -> bool:
             .not_valid_after(now + datetime.timedelta(days=VALID_DAYS))
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+            .add_extension(ski, critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski),
+                           critical=False)
             .sign(key, hashes.SHA256()))
     for path in (certfile, keyfile):
         os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)

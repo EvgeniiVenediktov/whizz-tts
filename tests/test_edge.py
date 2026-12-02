@@ -249,6 +249,8 @@ def test_a_pinned_upstream_certificate_is_the_only_one_trusted(edge, tmp_path, m
 def test_mutual_tls_the_upstream_serves_only_the_edges_certificate(edge, tmp_path, monkeypatch):
     """The edge makes its key and certificate on its first start (key 0600,
     kept on later starts); an upstream that trusts that certificate serves it,
+    also next to another edge's made the same way (OpenSSL looks a trusted
+    certificate up by name: two edges named alike, one would be refused), and
     one that trusts another refuses it."""
     import src.server as server_mod
     from src.client_cert import ensure
@@ -258,7 +260,11 @@ def test_mutual_tls_the_upstream_serves_only_the_edges_certificate(edge, tmp_pat
     assert os.stat(mine.keyfile).st_mode & 0o777 == 0o600
     assert ensure(mine.certfile, mine.keyfile) is False
     monkeypatch.setattr(server_mod, "SPEAK_UPSTREAM_TLS", mine)
-    for clients, want in ((mine.certfile, 200), (_self_signed(tmp_path, "someone")[0], 502)):
+    other = str(tmp_path / "other" / "cert.pem")
+    ensure(other, str(tmp_path / "other" / "key.pem"))
+    trusted = tmp_path / "clients.pem"
+    trusted.write_text(open(other).read() + open(mine.certfile).read())
+    for clients, want in ((str(trusted), 200), (_self_signed(tmp_path, "someone")[0], 502)):
         up = FakeUpstream(tls=server, clients=clients)
         try:
             monkeypatch.setenv("SPEAK_UPSTREAM_URL", up.url)
